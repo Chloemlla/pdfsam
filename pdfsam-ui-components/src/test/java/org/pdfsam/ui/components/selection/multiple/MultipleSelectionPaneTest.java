@@ -4,6 +4,7 @@ import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,7 +13,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.pdfsam.i18n.SetLocaleRequest;
 import org.pdfsam.model.pdf.PdfDocumentDescriptor;
 import org.pdfsam.model.pdf.PdfLoadRequest;
+import org.pdfsam.model.tool.ClearToolRequest;
 import org.pdfsam.test.ClearEventStudioExtension;
+import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
 import org.testfx.api.FxRobot;
 import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
@@ -104,21 +107,64 @@ class MultipleSelectionPaneTest {
 
     }
 
-
     @Test
-    public void totalIsUpdatedAfterWorkspaceRestore() {
-        var prefix = Optional.ofNullable(victim.table().getId()).orElse("");
-        var data = Map.of(
-                prefix + "input.size", "1",
-                prefix + "input.0", folder.resolve("temp.pdf").toString());
-
+    @DisplayName("Total is updated when the table is populated restoring a workspace")
+    public void totalIsUpdatedOnRestore() {
+        var data = Map.of("input.size", "2", "input.0", folder.resolve("temp.pdf").toString(), "input.1",
+                folder.resolve("temp3.pdf").toString());
         WaitForAsyncUtils.waitForAsyncFx(2000, () -> {
             victim.restoreStateFrom(data);
-            victim.table().getItems().get(0).descriptor().pages(7);
+            victim.table().getItems().forEach(i -> i.descriptor().pages(4));
         });
-        WaitForAsyncUtils.waitForFxEvents();
-
-        assertThat(robot.lookup("#total-label").queryAs(Label.class).getText()).contains("7");
+        assertTotalIs(8);
     }
 
+    @Test
+    public void totalIsUpdatedOnLoad() {
+        assertTotalIs(15);
+    }
+
+    @Test
+    public void totalIsUpdatedOnRemove() {
+        WaitForAsyncUtils.waitForAsyncFx(2000, () -> {
+            victim.table().getSelectionModel().select(0);
+            eventStudio().broadcast(new RemoveSelectedEvent(), MODULE);
+        });
+        assertTotalIs(10);
+    }
+
+    @Test
+    public void totalIsUpdatedOnDuplicate() {
+        WaitForAsyncUtils.waitForAsyncFx(2000, () -> {
+            victim.table().getSelectionModel().select(0);
+            eventStudio().broadcast(new DuplicateSelectedEvent(DuplicateType.BOTTOM), MODULE);
+        });
+        assertTotalIs(20);
+    }
+
+    @Test
+    public void totalIsUpdatedOnReplace() throws Exception {
+        var file = Files.createFile(folder.resolve("replacement.pdf")).toFile();
+        WaitForAsyncUtils.waitForAsyncFx(2000, () -> {
+            var table = victim.table();
+            table.getItems().get(1).pageSelection.set("2-4");
+            table.getSelectionModel().clearAndSelect(1);
+            table.replaceSelectedDocument(file);
+            table.getItems().get(1).descriptor().pages(3);
+        });
+        assertTotalIs(12);
+    }
+
+    @Test
+    public void totalIsUpdatedOnClear() {
+        WaitForAsyncUtils.waitForAsyncFx(2000,
+                () -> eventStudio().broadcast(new ClearToolRequest(MODULE, false, false), MODULE));
+        assertTotalIs(0);
+    }
+
+    private void assertTotalIs(int expected) {
+        WaitForAsyncUtils.waitForFxEvents();
+        assertThat(robot.lookup("#total-label").queryAs(Label.class).getText()).isEqualTo(
+                i18n().tr("Total pages: {0}", Integer.toString(expected)));
+    }
 }

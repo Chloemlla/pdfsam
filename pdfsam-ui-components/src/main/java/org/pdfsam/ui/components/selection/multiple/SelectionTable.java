@@ -60,9 +60,11 @@ import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.unicons.UniconsLine;
 import org.pdfsam.core.context.BooleanPersistentProperty;
+import org.pdfsam.core.io.Choosers;
 import org.pdfsam.core.support.EncryptionUtils;
 import org.pdfsam.eventstudio.annotation.EventListener;
 import org.pdfsam.eventstudio.annotation.EventStation;
+import org.pdfsam.model.io.FileType;
 import org.pdfsam.model.io.NativeOpenFileRequest;
 import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
 import org.pdfsam.model.pdf.PdfDocumentDescriptor;
@@ -301,6 +303,14 @@ public class SelectionTable extends TableView<SelectionTableRowData> implements 
                 duplicateDown.setDisable(e.isClearSelection());
             });
         }
+
+        var replaceSelected = createMenuItem(i18n().tr("Replace document"), UniconsLine.REPEAT);
+        replaceSelected.setOnAction(e -> chooseReplacement());
+        replaceSelected.setAccelerator(
+                new KeyCodeCombination(KeyCode.R, KeyCombination.SHORTCUT_DOWN, KeyCombination.ALT_DOWN));
+        contextMenu.getItems().add(replaceSelected);
+        selectionChangedConsumer = selectionChangedConsumer.andThen(
+                e -> replaceSelected.setDisable(!e.isSingleSelection()));
     }
 
     private void initBottomSectionContextMenu(ContextMenu contextMenu) {
@@ -579,6 +589,36 @@ public class SelectionTable extends TableView<SelectionTableRowData> implements 
         getItems().forEach(d -> d.descriptor().releaseAll());
         getSelectionModel().clearSelection();
         getItems().clear();
+    }
+
+    private void chooseReplacement() {
+        var chooser = Choosers.fileChooser(i18n().tr("Replace document"), FileType.PDF);
+        var replacement = chooser.showOpenSingleDialog(getScene().getWindow());
+        if (replacement != null) {
+            replaceSelectedDocument(replacement.toFile());
+        }
+    }
+
+    /**
+     * Replace the selected row in place, keeping user settings but loading fresh document metadata.
+     */
+    void replaceSelectedDocument(File replacement) {
+        var previous = getSelectionModel().getSelectedItem();
+        if (!previous.descriptor().getFile().equals(replacement)) {
+            var descriptor = PdfDocumentDescriptor.newDescriptorNoPassword(replacement);
+            var row = previous.fromDescriptor(descriptor);
+
+            getSortOrder().clear();
+            var index = getItems().indexOf(previous);
+            getItems().set(index, row);
+            previous.invalidate();
+            getSelectionModel().clearAndSelect(index);
+            getFocusModel().focus(index);
+
+            var loadEvent = new PdfLoadRequest(toolBinding());
+            loadEvent.add(descriptor);
+            eventStudio().broadcast(loadEvent);
+        }
     }
 
     @EventListener

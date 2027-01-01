@@ -30,6 +30,7 @@ import java.io.File;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -60,7 +61,7 @@ public class SelectionTableRowDataTest {
     @Test
     public void duplicate() {
         var descriptor = mock(PdfDocumentDescriptor.class);
-        when(descriptor.pages()).thenReturn(new SimpleIntegerProperty().asObject());
+        when(descriptor.pages()).thenReturn(new SimpleIntegerProperty(10).asObject());
         var victim = new SelectionTableRowData(descriptor);
         assertFalse(victim.reverse.get());
         assertEquals("1", victim.pace.get());
@@ -68,13 +69,54 @@ public class SelectionTableRowDataTest {
         victim.reverse.set(true);
         victim.pace.set("3");
         victim.pageSelection.set("4");
-        victim.selectedPages.set(6);
         SelectionTableRowData dupe = victim.duplicate();
         verify(descriptor).retain();
         assertTrue(dupe.reverse.get());
         assertEquals("3", dupe.pace.get());
         assertEquals("4", dupe.pageSelection.get());
-        assertEquals(6, dupe.selectedPages.get());
+        assertEquals(1, dupe.selectedPages.get());
+    }
+
+    @Test
+    public void fromDescriptorPreservesSettings() {
+        var victim = new SelectionTableRowData(PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class)));
+        victim.pageSelection.set("2-4");
+        victim.pace.set("3");
+        victim.reverse.set(true);
+
+        var replacement = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+        var row = victim.fromDescriptor(replacement);
+
+        assertEquals("2-4", row.pageSelection.get());
+        assertEquals("3", row.pace.get());
+        assertTrue(row.reverse.get());
+    }
+
+    @Test
+    public void fromDescriptorUsesReplacementDescriptor() {
+        var victim = new SelectionTableRowData(PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class)));
+        var replacement = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+        assertSame(replacement, victim.fromDescriptor(replacement).descriptor());
+    }
+
+    @Test
+    public void fromDescriptorRecalculatesSelectedPages() {
+        var original = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+        original.pages(10);
+        var victim = new SelectionTableRowData(original);
+        victim.pageSelection.set("2-8");
+
+        var replacement = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+        replacement.pages(3);
+        assertEquals(2, victim.fromDescriptor(replacement).selectedPages.get());
+    }
+
+    @Test
+    public void fromDescriptorCountsAllPagesWithoutRange() {
+        var victim = new SelectionTableRowData(PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class)));
+        var replacement = PdfDocumentDescriptor.newDescriptorNoPassword(mock(File.class));
+        replacement.pages(5);
+        assertEquals(5, victim.fromDescriptor(replacement).selectedPages.get());
     }
 
     @Test
